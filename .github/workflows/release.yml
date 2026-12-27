@@ -36,15 +36,15 @@ jobs:
             exit 1
           fi
           cat > notes.md <<EOF
-          | 檔案 | 用途 |
+          | File | Purpose |
           |---|---|
-          | \`figpeek-chrome-$version.zip\` | Chrome / Edge / Brave（147 版以上）：解壓縮後以「載入未封裝項目」安裝 |
-          | \`figpeek-firefox-$version.xpi\` | Firefox（144 版以上） |
-          | \`figpeek-native-host-$version.zip\` | 選用：讓 Firefox 直接開啟本機 PDF 的小幫手（需要 Python 3.8 以上） |
+          | \`figpeek-chrome-$version.zip\` | Chrome / Edge / Brave (147 or later): unzip, then install with "Load unpacked" |
+          | \`figpeek-firefox-$version.xpi\` | Firefox (144 or later) |
+          | \`figpeek-native-host-$version.zip\` | Optional helper that lets Firefox open local PDFs directly (needs Python 3.8 or later) |
 
-          **\`.xpi\` 未經 Mozilla 簽署**，Firefox 正式版無法永久安裝。請用「暫時載入」、自行送簽，或改用 Developer Edition / Nightly / ESR。詳細步驟見 [README](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#安裝)。
+          **The \`.xpi\` is not signed by Mozilla**, so release builds of Firefox cannot install it permanently. Load it temporarily, sign it yourself, or use Developer Edition / Nightly / ESR. See the [README](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#installation) for the steps.
 
-          授權：BSD-3-Clause；內含的 pdf.js 及改寫自它的部分為 Apache-2.0。見 [LICENSE](https://github.com/$GITHUB_REPOSITORY/blob/$tag/LICENSE)。
+          License: BSD-3-Clause; the bundled pdf.js and the parts adapted from it are Apache-2.0. See [LICENSE](https://github.com/$GITHUB_REPOSITORY/blob/$tag/LICENSE).
           EOF
           gh release create "$tag" \
             dist/*.zip dist/*.xpi \
