@@ -1,0 +1,234 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh native-host/*.sh
+      - name: JavaScript and Python syntax
+        run: |
+          for f in background.js firefox/background.js figpeek/*.mjs tests/*.cjs tests/*.mjs; do
+            node --check "$f"
+          done
+          python3 -m py_compile native-host/figpeek_host.py tests/*.py
+      - name: Windows scripts keep their BOM and CRLF
+        run: |
+          for f in native-host/*.ps1; do
+            [ "$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')" = efbbbf ] || { echo "$f: UTF-8 BOM missing"; exit 1; }
+          done
+          for f in native-host/*.ps1 native-host/*.cmd; do
+            [ "$(grep -c $'\r$' "$f")" = "$(wc -l < "$f")" ] || { echo "$f: line endings are not CRLF"; exit 1; }
+          done
+      - name: No PDF files in the repository
+        run: |
+          if git ls-files | grep -i '\.pdf$'; then
+            echo "PDF files must not be committed (copyright)"
+            exit 1
+          fi
+
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - name: CJK font for the Chinese test PDF
+        run: sudo apt-get update && sudo apt-get install -y fonts-wqy-zenhei
+      - name: Generate test PDFs
+        run: |
+          pip install reportlab==5.2.0
+          python tests/gen_pdfs.py
+      - name: Reference, caption and layout tests
+        working-directory: tests
+        run: npm ci && npm test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-pdfs
+          path: tests/out/*.pdf
+          if-no-files-found: error
+          retention-days: 7
+
+  native-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python: ["3.8", "3.13"] # 3.8 is the oldest version README supports
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python tests/test_native_host.py
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build packages
+        run: |
+          scripts/setup-pdfjs.sh
+          scripts/build.sh
+      - name: web-ext lint
+        run: npx --yes web-ext@10.10.0 lint --source-dir dist/firefox
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  e2e-chrome:
+    needs: [unit, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-pdfs
+          path: tests/out
+      - name: Install Playwright and Chromium
+        working-directory: tests
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - run: node tests/e2e_chrome.cjs
+
+  e2e-firefox:
+    needs: [unit, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 144.0 is strict_min_version in firefox/manifest.json.
+          - { os: ubuntu-24.04, firefox: "144.0" }
+          - { os: ubuntu-24.04, firefox: latest }
+          - { os: macos-latest, firefox: preinstalled }
+          - { os: windows-latest, firefox: preinstalled }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1" # the test prints non-ASCII text
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-pdfs
+          path: tests/out
+      - run: pip install selenium==4.55.0
+      - name: Download Firefox ${{ matrix.firefox }}
+        if: matrix.firefox != 'preinstalled'
+        shell: bash
+        env:
+          VERSION: ${{ matrix.firefox }}
+        run: |
+          if [ "$VERSION" = latest ]; then
+            url="https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US"
+          else
+            url="https://archive.mozilla.org/pub/firefox/releases/$VERSION/linux-x86_64/en-US/firefox-$VERSION.tar.xz"
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/firefox.tar.xz" "$url"
+          tar -xf "$RUNNER_TEMP/firefox.tar.xz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/firefox/firefox" --version
+          echo "FIREFOX_BIN=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+      - name: Test without the native helper
+        run: python tests/e2e_firefox.py
+      - name: Install the native helper
+        if: runner.os != 'Windows'
+        run: native-host/install.sh
+      - name: Install the native helper (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call native-host\install.cmd < nul
+          reg query HKCU\Software\Mozilla\NativeMessagingHosts\figpeek_host /ve
+      - name: Test with the native helper
+        run: python tests/e2e_firefox.py --helper
+      - name: Uninstall the native helper
+        if: runner.os != 'Windows'
+        run: |
+          native-host/uninstall.sh
+          for path in "$HOME/.mozilla/native-messaging-hosts/figpeek_host.json" \
+            "$HOME/.local/share/figpeek" \
+            "$HOME/Library/Application Support/Mozilla/NativeMessagingHosts/figpeek_host.json" \
+            "$HOME/Library/Application Support/FigPeek"; do
+            if [ -e "$path" ]; then echo "left behind: $path"; exit 1; fi
+          done
+      - name: Uninstall the native helper (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call native-host\uninstall.cmd < nul
+          reg query HKCU\Software\Mozilla\NativeMessagingHosts\figpeek_host >nul 2>&1 && exit /b 1
+          if exist "%LOCALAPPDATA%\FigPeek" exit /b 1
+          exit /b 0
+
+  # The single status check to require in branch protection.
+  ci-gate:
+    if: always()
+    needs: [lint, unit, native-host, build, e2e-chrome, e2e-firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null
