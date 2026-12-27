@@ -83,9 +83,13 @@ def path_from_file_url(url):
     if sys.platform == "win32":
         from urllib.request import url2pathname
 
-        if host in ("", "localhost"):
-            return url2pathname(parts.path)  # "/C:/a%20b.pdf" -> "C:\\a b.pdf"
-        return url2pathname("//" + parts.netloc + parts.path)  # UNC share
+        if host not in ("", "localhost"):
+            return url2pathname("//" + parts.netloc + parts.path)  # UNC share
+        if parts.path.startswith("//"):
+            # Firefox writes \\server\share as file://///server/share, and
+            # url2pathname drops one of the two backslashes on Python 3.12+.
+            return "\\\\" + url2pathname(parts.path.lstrip("/"))
+        return url2pathname(parts.path)  # "/C:/a%20b.pdf" -> "C:\\a b.pdf"
     if host not in ("", "localhost"):
         raise HostError("bad-url", "remote file:// hosts are not supported")
     # File names are bytes on POSIX; Firefox percent-encodes them as UTF-8.
