@@ -106,6 +106,22 @@ try:
         d.get(VIEWER + "?src=" + (OUT / "ieee.pdf").as_uri().replace(":", "%3A").replace("/", "%2F"))
         wait("return !!document.querySelector('.fp-banner')")
         check("crafted ?src=file: URL reads nothing", d.execute_script("return !PDFViewerApplication.pdfDocument"))
+
+        def shows(name, pages):
+            return bool(wait(f"return location.href.startsWith('{VIEWER}') && location.href.includes('{name}')"
+                             f" && window.PDFViewerApplication?.pdfDocument?.numPages === {pages}"))
+
+        d.get(local)
+        check("first local PDF in the tab", shows("textbook.pdf", 4))
+        d.get((OUT / "ieee.pdf").as_uri())
+        check("second local PDF in the tab", shows("ieee.pdf", 2))
+        d.back()
+        check("Back reopens the earlier local PDF", shows("textbook.pdf", 4))
+
+        d.switch_to.new_window("tab")
+        d.get(VIEWER + "?src=" + local.replace(":", "%3A").replace("/", "%2F"))
+        wait("return !!document.querySelector('.fp-banner')")
+        check("another tab cannot read this tab's files", d.execute_script("return !PDFViewerApplication.pdfDocument"))
     else:
         time.sleep(3)
         check("without the helper, local PDFs stay in Firefox's viewer", not in_viewer(), "(helper installed? use --helper)")

@@ -171,6 +171,7 @@ pip install -r tests/requirements.txt
 python3 tests/gen_pdfs.py                # 產生測試用 PDF（中文那份需要 CJK 字型，可用 CJK_FONT 指定）
 (cd tests && npm ci && npm test)         # 參照辨識與裁切範圍
 python3 tests/test_native_host.py        # 本機小幫手
+powershell tests/test_install_windows.ps1  # 僅 Windows：安裝程式能找到非 ASCII 路徑的 Python
 python3 tests/e2e_firefox.py [--helper]  # 需要 Firefox；--helper 需先安裝小幫手
 node tests/e2e_chrome.cjs                # 需要 Playwright 和 Chromium 147 以上
 ```

@@ -1,5 +1,6 @@
 """Protocol and restriction tests for native-host/figpeek_host.py (stdlib only)."""
 import base64, json, os, pathlib, struct, subprocess, sys, tempfile, unittest
+from urllib.parse import quote
 
 HOST = pathlib.Path(__file__).resolve().parent.parent / "native-host" / "figpeek_host.py"
 
@@ -61,6 +62,20 @@ class HostTest(unittest.TestCase):
         self.assertRefused("file://evil/share/a.pdf", "bad-url")
         os.mkfifo(self.dir / "pipe.pdf")
         self.assertRefused((self.dir / "pipe.pdf").as_uri(), "not-pdf")  # must not block
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_reads_network_share_paths(self):
+        data = b"%PDF-1.7\n" + os.urandom(100)
+        self.file("share 檔.pdf", data)
+        drive, rest = os.path.splitdrive(str(self.dir / "share 檔.pdf"))
+        # The administrative share of the local drive stands in for a server.
+        tail = quote(drive[0] + "$" + rest.replace("\\", "/"), safe="/$")
+        for url in (f"file://///localhost/{tail}",  # what Firefox produces
+                    f"file://127.0.0.1/{tail}"):
+            with self.subTest(url=url):
+                res = run({"op": "read", "url": url})
+                self.assertEqual([m["op"] for m in res], ["meta", "chunk", "end"], res)
+                self.assertEqual(base64.b64decode(res[1]["data"]), data)
 
     def test_oversized_request_ends_the_session(self):
         res = run(raw=struct.pack("=I", 10**7) + frame({"op": "ping"}))

@@ -91,6 +91,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python tests/test_native_host.py
+      - name: Installer finds Python in a non-ASCII folder
+        if: runner.os == 'Windows'
+        shell: powershell # 5.1, as install.cmd uses
+        run: tests\test_install_windows.ps1
 
   build:
     runs-on: ubuntu-24.04
