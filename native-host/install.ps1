@@ -8,9 +8,15 @@ function Find-Python {
   foreach ($cmd in @(@("py", "-3"), @("python"), @("python3"))) {
     if (-not (Get-Command $cmd[0] -ErrorAction SilentlyContinue)) { continue }
     $extra = @($cmd | Select-Object -Skip 1)
+    # The path may contain non-ASCII characters (the user name). Python and
+    # PowerShell 5.1 use different code pages by default, so Python writes UTF-8
+    # bytes (which PYTHONIOENCODING cannot change) and PowerShell reads UTF-8.
+    $encoding = [Console]::OutputEncoding
     try {
-      $out = & $cmd[0] @extra -c "import sys; print(sys.executable if sys.version_info >= (3, 8) else '')" 2>$null
+      [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+      $out = & $cmd[0] @extra -c "import sys; sys.stdout.buffer.write((sys.executable if sys.version_info >= (3, 8) else '').encode('utf-8'))" 2>$null
     } catch { continue }
+    finally { [Console]::OutputEncoding = $encoding }
     $out = "$out".Trim()
     # "python" may be the Microsoft Store placeholder, which prints nothing.
     if ($out -and (Test-Path -LiteralPath $out)) { return $out }
@@ -28,15 +34,18 @@ $appDir = Join-Path $env:LOCALAPPDATA "FigPeek"
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $here "figpeek_host.py") -Destination $appDir -Force
 
-# The .bat is read by cmd.exe in the OEM code page. Write %LOCALAPPDATA% instead
-# of a path that contains the user name, so non-ASCII user names keep working.
+# cmd.exe reads a .bat in the console code page. Write %LOCALAPPDATA% instead of
+# a path that contains the user name; if non-ASCII characters remain, write the
+# file as UTF-8 and switch the code page first.
 $pyInBat = $py
 if ($py.StartsWith($env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {
   $pyInBat = "%LOCALAPPDATA%" + $py.Substring($env:LOCALAPPDATA.Length)
 }
 $bat = Join-Path $appDir "figpeek-host.bat"
-$oem = [System.Text.Encoding]::GetEncoding([System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
-[System.IO.File]::WriteAllText($bat, "@echo off`r`n`"$pyInBat`" `"%~dp0figpeek_host.py`" %*`r`n", $oem)
+$header = "@echo off`r`n"
+if ($pyInBat -match '[^\x00-\x7F]') { $header += "chcp 65001 >nul`r`n" }
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($bat, "$header`"$pyInBat`" `"%~dp0figpeek_host.py`" %*`r`n", $utf8NoBom)
 
 $manifestPath = Join-Path $appDir "figpeek_host.json"
 $manifest = [ordered]@{
@@ -46,7 +55,6 @@ $manifest = [ordered]@{
   type = "stdio"
   allowed_extensions = @($ExtensionId)
 }
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8NoBom)
 
 $key = "HKCU:\Software\Mozilla\NativeMessagingHosts\figpeek_host"

@@ -204,6 +204,20 @@ jobs:
           reg query HKCU\Software\Mozilla\NativeMessagingHosts\figpeek_host /ve
       - name: Test with the native helper
         run: python tests/e2e_firefox.py --helper
+      - name: Test with Python in a non-ASCII folder (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          # "Jos<e-acute> " and three CJK characters, from code points.
+          $dir = "$env:RUNNER_TEMP\Jos$([char]0xE9) $([char]0x738B)$([char]0x5C0F)$([char]0x660E)"
+          python -m venv --without-pip $dir
+          function py { $rest = @($args | Where-Object { $_ -ne "-3" }); & "$dir\Scripts\python.exe" @rest }
+          & native-host\install.ps1
+          $bat = "$env:LOCALAPPDATA\FigPeek\figpeek-host.bat"
+          $text = Get-Content -LiteralPath $bat -Raw -Encoding UTF8
+          if (-not ($text.Contains($dir) -and $text.Contains("chcp 65001"))) { throw "unexpected launcher: $text" }
+          python tests\e2e_firefox.py --helper
+          if ($LASTEXITCODE -ne 0) { throw "Firefox could not use the helper" }
       - name: Uninstall the native helper
         if: runner.os != 'Windows'
         run: |
