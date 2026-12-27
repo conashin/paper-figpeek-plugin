@@ -21,6 +21,7 @@ Protocol (one JSON message per frame, 4-byte native-endian length prefix):
 import base64
 import json
 import os
+import re
 import stat
 import struct
 import sys
@@ -83,13 +84,15 @@ def path_from_file_url(url):
     if sys.platform == "win32":
         from urllib.request import url2pathname
 
+        # url2pathname treats UNC paths differently from one Python release to
+        # the next, so the two leading backslashes are added here.
         if host not in ("", "localhost"):
-            return url2pathname("//" + parts.netloc + parts.path)  # UNC share
-        if parts.path.startswith("//"):
-            # Firefox writes \\server\share as file://///server/share, and
-            # url2pathname drops one of the two backslashes on Python 3.12+.
-            return "\\\\" + url2pathname(parts.path.lstrip("/"))
-        return url2pathname(parts.path)  # "/C:/a%20b.pdf" -> "C:\\a b.pdf"
+            return "\\\\" + url2pathname(parts.netloc + parts.path)  # UNC share
+        rest = parts.path.lstrip("/")
+        if parts.path.startswith("//") and not re.match(r"[A-Za-z][:|]", rest):
+            # Firefox writes \\server\share as file://///server/share.
+            return "\\\\" + url2pathname(rest)
+        return url2pathname("/" + rest)  # "/C:/a%20b.pdf" -> "C:\\a b.pdf"
     if host not in ("", "localhost"):
         raise HostError("bad-url", "remote file:// hosts are not supported")
     # File names are bytes on POSIX; Firefox percent-encodes them as UTF-8.

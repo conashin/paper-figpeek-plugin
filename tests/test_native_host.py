@@ -77,6 +77,12 @@ class HostTest(unittest.TestCase):
                 self.assertEqual([m["op"] for m in res], ["meta", "chunk", "end"], res)
                 self.assertEqual(base64.b64decode(res[1]["data"]), data)
 
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_extra_slashes_before_a_drive_are_not_a_share(self):
+        url = self.file("a.pdf", b"%PDF-1.7\n")
+        res = run({"op": "read", "url": url.replace("file:///", "file:////", 1)})
+        self.assertEqual([m["op"] for m in res], ["meta", "chunk", "end"], res)
+
     def test_oversized_request_ends_the_session(self):
         res = run(raw=struct.pack("=I", 10**7) + frame({"op": "ping"}))
         self.assertEqual([m["op"] for m in res], ["error"])
