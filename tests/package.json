@@ -1,0 +1,11 @@
+{
+  "name": "figpeek-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test unit.test.mjs layout.test.mjs"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "6.5.438"
+  }
+}
