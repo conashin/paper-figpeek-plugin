@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "FigPeek — PDF 圖表預覽",
+  "short_name": "FigPeek",
+  "version": "0.1.0",
+  "description": "讀 PDF 時點擊「Figure 3」「Table 2」等文字，就在小視窗裡顯示該圖表，不必滑上滑下。",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "figpeek@figpeek.local",
+      "strict_min_version": "144.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "用 FigPeek 開啟目前的 PDF（右鍵看設定）",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "permissions": ["webRequest", "webRequestBlocking", "webNavigation", "nativeMessaging", "menus", "storage", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["pdfjs/web/viewer.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

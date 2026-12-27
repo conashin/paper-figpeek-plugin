@@ -1,0 +1,54 @@
+name: Release
+
+# Builds the packages and publishes them as release v<manifest version>.
+# Run it by hand on main (Actions → Release → Run workflow), or push a v* tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build packages
+        run: |
+          scripts/setup-pdfjs.sh
+          scripts/build.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("manifest.json"))["version"])')"
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "tag $GITHUB_REF_NAME does not match manifest version $version"
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          | 檔案 | 用途 |
+          |---|---|
+          | \`figpeek-chrome-$version.zip\` | Chrome / Edge / Brave（147 版以上）：解壓縮後以「載入未封裝項目」安裝 |
+          | \`figpeek-firefox-$version.xpi\` | Firefox（144 版以上） |
+          | \`figpeek-native-host-$version.zip\` | 選用：讓 Firefox 直接開啟本機 PDF 的小幫手（需要 Python 3.8 以上） |
+
+          **\`.xpi\` 未經 Mozilla 簽署**，Firefox 正式版無法永久安裝。請用「暫時載入」、自行送簽，或改用 Developer Edition / Nightly / ESR。詳細步驟見 [README](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#安裝)。
+
+          授權：BSD-3-Clause；內含的 pdf.js 及改寫自它的部分為 Apache-2.0。見 [LICENSE](https://github.com/$GITHUB_REPOSITORY/blob/$tag/LICENSE)。
+          EOF
+          gh release create "$tag" \
+            dist/*.zip dist/*.xpi \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "FigPeek $tag" \
+            --notes-file notes.md
