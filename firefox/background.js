@@ -140,20 +140,25 @@ async function helperAvailable() {
   return ok;
 }
 
-// The viewer may only have the helper read a file the user opened in that tab
-// (by navigating to it or with the toolbar button). The viewer page is web
+// The viewer may only have the helper read files the user opened in that tab
+// (by navigating to them or with the toolbar button). The viewer page is web
 // accessible, so a "?src=file:…" URL made up by a web page gets nothing.
+// All of them are kept, so that Back reaches an earlier one.
+async function grantedUrls(tabId) {
+  const key = `grant:${tabId}`;
+  return (await api.storage.session.get(key))[key] ?? [];
+}
+
 async function grantLocal(tabId, url) {
-  await api.storage.session.set({ [`grant:${tabId}`]: withoutHash(url) });
+  const urls = new Set(await grantedUrls(tabId)).add(withoutHash(url));
+  await api.storage.session.set({ [`grant:${tabId}`]: [...urls] });
 }
 
 async function isGranted(sender, url) {
   if (!sender.tab || sender.frameId !== 0 || !sender.url?.startsWith(VIEWER_URL)) {
     return false;
   }
-  const key = `grant:${sender.tab.id}`;
-  const { [key]: granted } = await api.storage.session.get(key);
-  return !!granted && granted === withoutHash(url);
+  return (await grantedUrls(sender.tab.id)).includes(withoutHash(url));
 }
 
 api.runtime.onMessage.addListener((msg, sender) => {
